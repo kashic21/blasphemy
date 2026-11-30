@@ -96,7 +96,7 @@
     return fpCache[key] = `<svg class="print" viewBox="0 0 100 120" aria-hidden="true"><defs><clipPath id="${id}"><ellipse cx="50" cy="62" rx="41" ry="54"/></clipPath></defs><g clip-path="url(#${id})" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round">${paths.map(d => `<path d="${d}" stroke-dasharray="${dash()}"/>`).join('')}</g><ellipse cx="50" cy="62" rx="41" ry="54" fill="none" stroke="${color}" stroke-opacity=".35" stroke-width="1"/></svg>`;
   }
   const mug = (p, { big = false, host = false, button = '', on = false, off = false, rot = 0, data = '' } = {}) => {
-    const inner = `${host ? '<span class="hosttag">HOST</span>' : ''}<div class="chart">${fingerprint(p.id || p.name, p.color)}</div><div class="name">${esc(p.name)}</div>`;
+    const inner = `${host ? '<span class="hosttag">HOST</span>' : p.bot ? '<span class="hosttag bottag">BOT</span>' : ''}<div class="chart">${fingerprint(p.id || p.name, p.color)}</div><div class="name">${esc(p.name)}</div>`;
     const style = rot ? `style="transform:rotate(${rot}deg)"` : '';
     return button
       ? `<button class="mug ${big ? 'big' : ''} ${on ? 'on' : ''}" data-a="${button}" data-id="${p.id}" ${data} aria-pressed="${on}" aria-label="${esc(p.name)}" ${style}>${inner}</button>`
@@ -301,7 +301,9 @@
       </div>
       <div class="row mt16" style="flex-wrap:wrap"><span class="box-tag">${esc(S.settings.topic)}</span>${S.settings.sub ? `<span class="box-tag">${esc(S.settings.sub)}</span>` : ''}${modeBox()}${S.settings.timerOn ? `<span class="box-tag">⏱ timer on</span>` : ''}</div>
       <div class="between mt20"><span class="mono">The lineup</span><span><span class="pixel" style="font-size:22px">${n}/${S.maxPlayers}</span> <span class="mono sm">jurors</span></span></div>
-      <div class="grid3 mt12">${S.players.map((p, i) => mug(p, { host: p.id === S.hostId, rot: rot(i), off: !p.connected })).join('')}${Array.from({ length: open }, () => '<div class="seat"><span>+<br>seat open</span></div>').join('')}</div>
+      <div class="grid3 mt12">${S.players.map((p, i) => `<div style="position:relative">${mug(p, { host: p.id === S.hostId, rot: rot(i), off: !p.connected })}${p.bot && isHost() ? `<button class="bot-x" data-a="remove-bot" data-id="${p.id}" aria-label="Remove ${esc(p.name)}">×</button>` : ''}</div>`).join('')}${Array.from({ length: open }, () => isHost() ? '<button class="seat" data-a="add-bot"><span>+<br>add test juror</span></button>' : '<div class="seat"><span>+<br>seat open</span></div>').join('')}</div>
+      ${isHost() && S.players.length < S.maxPlayers && !open ? '<button class="linkbtn" data-a="add-bot">+ add a test juror (bot)</button>' : ''}
+      ${isHost() ? '<div class="hand muted" style="font-size:15px">no friends handy? tap a seat to add a bot juror — they file takes and vote on their own</div>' : ''}
       <div class="spacer"></div>
       <div class="hand center">${n < S.minPlayers ? `need ${S.minPlayers - n} more juror${S.minPlayers - n > 1 ? 's' : ''} to begin` : "all rise when you're ready"}</div>
       ${isHost() ? cta('Begin proceedings', 'start', { box: 'red', disabled: n < S.minPlayers }) : `<div class="hand center muted">waiting for ${esc(P(S.hostId).name)} (host) to begin…</div>`}
@@ -798,6 +800,8 @@
     if (a === 'join-submit') { e.preventDefault(); return enter('join'); }
     if (a === 'create') return enter('create');
     if (a === 'rules') { ui.rules = true; ui.menu = false; return render(); }
+    if (a === 'add-bot') return socket.emit('addBot');
+    if (a === 'remove-bot') return socket.emit('removeBot', { id: b.dataset.id });
     if (a === 'menu') { ui.menu = !ui.menu; return render(); }
     if (a === 'menu-close') { ui.menu = false; return render(); }
     if (a === 'cancel-edit') { ui.editing = false; ui.draft = ''; return render(); }

@@ -267,7 +267,7 @@ function viewFor(room, pid) {
   // in Confession, a score jump would give away secret roles — scores stay hidden until the end
   const hideScores = room.settings.mode === 'confession' && room.phase !== 'results';
   const players = [...room.players.values()].map(p => ({
-    id: p.id, name: p.name, color: p.color, score: hideScores ? null : p.score, connected: p.connected,
+    id: p.id, name: p.name, color: p.color, bot: !!p.bot, score: hideScores ? null : p.score, connected: p.connected,
     done: room.phase === 'c-vote' ? cvoteDone(room, p.id) : undefined,
     submitted: room.phase === 'writing' ? room.opinions.some(o => o.authorId === p.id) : undefined,
     voted: room.phase === 'voting' ? room.votes.has(p.id) : undefined,
@@ -368,11 +368,62 @@ function viewFor(room, pid) {
   return v;
 }
 
+// ---------- test jurors (bots) ----------
+// Bots are ordinary players without a socket. They file a take, vote and lock in on their own,
+// so one person can play a full game. The host still drives every screen.
+const BOT_NAMES = ['Botley', 'Robo Rita', 'Jury Unit 9', 'Clanky', 'Beep Boop', 'Sir Byte', 'Gizmo'];
+const BOT_TAKES = [
+  'Breakfast for dinner beats dinner for dinner.', 'Group chats should have a 10 message limit.', 'Socks with sandals is peak comfort.',
+  'Sequels are usually better than the originals.', 'Cold showers are overrated.', 'Pineapple belongs on pizza and I will die on this hill.',
+  'Being early is just as rude as being late.', 'Reality TV is more honest than the news.', 'Cereal is a soup.',
+  'Texting back fast is a red flag.', 'Most podcasts should be blog posts.', 'Dogs are just loud cats.',
+  'Airport food is genuinely good.', 'Nobody actually likes brunch.', 'Spoilers make movies better.',
+  'The middle seat gets both armrests, no debate.', 'Water is the worst drink.', 'Everyone should nap at work.',
+  "I've faked liking a gift more than once.", 'I secretly read the last page of every book first.',
+];
+const humans = room => connected(room).filter(p => !p.bot);
+const pick = arr => arr[crypto.randomInt(arr.length)];
+function addBot(room) {
+  if (room.players.size >= MAX_PLAYERS) return null;
+  const used = new Set([...room.players.values()].map(p => p.name));
+  const name = BOT_NAMES.find(n => !used.has(n)) || `Bot ${room.players.size}`;
+  const p = addPlayer(room, name); p.bot = true;
+  return p;
+}
+function scheduleBots(room) {
+  for (const b of room.players.values()) {
+    if (!b.bot) continue;
+    const key = `${room.phase}:${room.roundIndex}:${room.history.length}`;
+    if (b.planned === key) continue;
+    let act = null;
+    if (room.phase === 'writing' && !room.opinions.some(o => o.authorId === b.id)) act = () => {
+      const taken = new Set(room.opinions.map(o => o.text));
+      room.opinions.push({ id: newId(), authorId: b.id, text: pick(BOT_TAKES.filter(t => !taken.has(t))) });
+      maybeAdvanceWriting(room);
+    };
+    else if (room.phase === 'voting' && !room.votes.has(b.id)) act = () => {
+      room.votes.set(b.id, pick([...room.players.keys()].filter(id => id !== b.id)));
+      maybeAdvanceVoting(room);
+    };
+    else if (room.phase === 'c-vote' && !cvoteDone(room, b.id)) act = () => {
+      const others = [...room.players.keys()].filter(id => id !== b.id);
+      room.cvotes.set(b.id, { stance: pick(['agree', 'disagree']), confessor: pick(others), da: b.id === room.daId ? undefined : pick(others), locked: true });
+      maybeAdvanceConf(room);
+    };
+    else if (room.phase === 'c-tip' && room.tip.winnerId === b.id) act = () => tipWheel(room, pick(['reveal', 'seal']));
+    if (!act) continue;
+    b.planned = key;
+    const phase = room.phase;
+    setTimeout(() => { if (room.phase !== phase || !room.players.has(b.id) || !rooms.has(room.code)) return; act(); broadcast(room); }, 1500 + crypto.randomInt(3500));
+  }
+}
+
 function broadcast(room) {
   room.lastActive = Date.now();
   for (const p of room.players.values()) {
     if (p.connected && p.socketId) io.to(p.socketId).emit('state', viewFor(room, p.id));
   }
+  scheduleBots(room);
 }
 
 // ---------- sockets ----------
@@ -427,8 +478,9 @@ io.on('connection', socket => {
     room.players.delete(me.id);
     socket.leave(room.code);
     socket.data = {};
-    if (room.players.size === 0) { clearTimer(room); rooms.delete(room.code); return; }
-    if (room.hostId === me.id) room.hostId = (connected(room)[0] || [...room.players.values()][0]).id;
+    const people = [...room.players.values()].filter(p => !p.bot);
+    if (people.length === 0) { clearTimer(room); rooms.delete(room.code); return; }
+    if (room.hostId === me.id) room.hostId = (humans(room)[0] || people[0]).id;
     if (room.phase === 'writing') maybeAdvanceWriting(room);
     if (room.phase === 'voting') maybeAdvanceVoting(room);
     if (room.phase === 'c-vote') maybeAdvanceConf(room);
@@ -462,6 +514,8 @@ io.on('connection', socket => {
     broadcast(room);
   });
 
+  socket.on('addBot', () => { const { room, isHost } = ctx(); if (isHost && ['setup', 'lobby'].includes(room.phase) && addBot(room)) broadcast(room); });
+  socket.on('removeBot', ({ id } = {}) => { const { room, isHost } = ctx(); const p = room && room.players.get(id); if (isHost && p && p.bot && ['setup', 'lobby'].includes(room.phase)) { room.players.delete(id); broadcast(room); } });
   socket.on('openCourt', () => { const { room, isHost } = ctx(); if (isHost && room.phase === 'setup' && room.settings.topic) { room.phase = 'lobby'; broadcast(room); } });
   socket.on('editCase', () => { const { room, isHost } = ctx(); if (isHost && room.phase === 'lobby') { room.phase = 'setup'; broadcast(room); } });
 
@@ -564,7 +618,7 @@ io.on('connection', socket => {
     const { room, me } = ctx();
     if (!room || !me || me.socketId !== socket.id) return;
     me.connected = false; me.socketId = null;
-    if (room.hostId === me.id) { const next = connected(room)[0]; if (next) room.hostId = next.id; }
+    if (room.hostId === me.id) { const next = humans(room)[0]; if (next) room.hostId = next.id; }
     if (room.phase === 'writing') maybeAdvanceWriting(room);
     if (room.phase === 'voting') maybeAdvanceVoting(room);
     if (room.phase === 'c-vote') maybeAdvanceConf(room);
@@ -576,7 +630,7 @@ io.on('connection', socket => {
 setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms) {
-    if (connected(room).length === 0 && now - room.lastActive > ROOM_IDLE_MS) { clearTimer(room); rooms.delete(code); }
+    if (humans(room).length === 0 && now - room.lastActive > ROOM_IDLE_MS) { clearTimer(room); rooms.delete(code); }
   }
 }, 60 * 1000).unref();
 
