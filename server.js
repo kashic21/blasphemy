@@ -190,6 +190,12 @@ function currentOpinion(room) {
   return room.opinions.find(o => o.id === id) || null;
 }
 
+const IN_GAME_PHASES = ['writing', 'voting', 'decision', 'verdict', 'c-deliberate', 'c-vote', 'c-results', 'c-tip', 'results'];
+// the clock only ever runs during deliberation; changing timer settings mid-game restarts it for the current round
+function restartClock(room) {
+  if (room.phase === 'voting') { room.timeUp = false; if (room.settings.timerOn) setTimer(room, room.settings.voteSeconds, () => { room.timeUp = true; }); else clearTimer(room); }
+  else if (room.phase === 'c-deliberate') { if (room.settings.timerOn) setTimer(room, room.settings.voteSeconds, () => openConfVoting(room)); else clearTimer(room); }
+}
 function startRound(room) {
   room.phase = 'voting';
   room.votes = new Map();
@@ -431,8 +437,19 @@ io.on('connection', socket => {
 
   socket.on('settings', (s = {}) => {
     const { room, isHost } = ctx();
-    if (!isHost || !['setup', 'lobby'].includes(room.phase)) return;
+    if (!room || !isHost) return;
     const st = room.settings;
+    if (room.phase !== 'setup' && room.phase !== 'lobby') {
+      // mid-game, only the clock and the public vote can change
+      if (!IN_GAME_PHASES.includes(room.phase)) return;
+      const before = { timerOn: st.timerOn, voteSeconds: st.voteSeconds };
+      if ('timerOn' in s) st.timerOn = !!s.timerOn;
+      if ('voteSeconds' in s && [60, 120, 300, 600].includes(+s.voteSeconds)) st.voteSeconds = +s.voteSeconds;
+      if ('agreeOn' in s) st.agreeOn = !!s.agreeOn;
+      if (before.timerOn !== st.timerOn || before.voteSeconds !== st.voteSeconds) restartClock(room);
+      if (room.phase === 'c-vote') maybeAdvanceConf(room);
+      return broadcast(room);
+    }
     if ('mode' in s && ['accusations', 'confession'].includes(s.mode)) st.mode = s.mode;
     if ('revealOn' in s) st.revealOn = !!s.revealOn;
     if ('revealWhen' in s && ['round', 'end'].includes(s.revealWhen)) st.revealWhen = s.revealWhen;
@@ -507,6 +524,17 @@ io.on('connection', socket => {
     const winner = room.players.get(room.tip.winnerId);
     // the winner tips the wheel; if they've dropped out, the host does it for them
     if (me.id === room.tip.winnerId || (isHost && !winner?.connected)) { tipWheel(room, choice); broadcast(room); }
+  });
+
+  // host steps back one safe step — never past a screen where points were already handed out
+  socket.on('back', () => {
+    const { room, isHost } = ctx();
+    if (!room || !isHost) return;
+    if (room.phase === 'writing') { clearTimer(room); room.opinions = []; room.phase = 'lobby'; }
+    else if (room.phase === 'decision') { room.votes = new Map(); startRound(room); }
+    else if (room.phase === 'c-vote') { for (const v of room.cvotes.values()) v.locked = false; clearTimer(room); room.phase = 'c-deliberate'; }
+    else return;
+    broadcast(room);
   });
 
   socket.on('advance', () => {

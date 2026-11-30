@@ -9,7 +9,7 @@
     hostStep: 'topics', customTopic: false, customSub: false, editing: false,
     name: localStorage.getItem('blasphemy-name') || '',
     code: (new URLSearchParams(location.search).get('code') || '').toUpperCase(),
-    draft: '', busy: false, spunAt: {}, rules: false, pickTopic: null, accusePick: null, accuseKey: '', cpick: {}, cpickKey: '', daSeen: {},
+    draft: '', busy: false, spunAt: {}, menu: false, confirm: null, rules: false, pickTopic: null, accusePick: null, accuseKey: '', cpick: {}, cpickKey: '', daSeen: {},
   };
 
   // ---------- helpers ----------
@@ -41,17 +41,65 @@
     thumbUp: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 11 V21 H4 V11 Z M7 11 L11 3 C12.5 3 13.5 4 13 6 L12 10 H19 C20.5 10 21.3 11.4 20.8 12.7 L18.5 19.5 C18.2 20.4 17.4 21 16.5 21 H7" stroke="#1A1A1A" stroke-width="1.8" stroke-linejoin="round"/></svg>',
     thumbDown: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="rotate(180 12 12)"><path d="M7 11 V21 H4 V11 Z M7 11 L11 3 C12.5 3 13.5 4 13 6 L12 10 H19 C20.5 10 21.3 11.4 20.8 12.7 L18.5 19.5 C18.2 20.4 17.4 21 16.5 21 H7" stroke="#1A1A1A" stroke-width="1.8" stroke-linejoin="round"/></g></svg>',
     lock: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="11" width="14" height="10" stroke="#1A1A1A" stroke-width="2"/><path d="M8 11 V7 A4 4 0 0 1 16 7 V11" stroke="#1A1A1A" stroke-width="2"/></svg>',
+    menu: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 4 H14 M2 8 H14 M2 12 H14" stroke="#1A1A1A" stroke-width="2"/></svg>',
+    door: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M14 3 H5 V21 H14 M10 12 H21 M17 8 L21 12 L17 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   };
   const cta = (label, action, { meta = '', box = '', ic = icon.arrow, disabled = false } = {}) =>
     `<button class="cta" data-a="${action}" ${disabled ? 'disabled' : ''}><span class="box ${box}">${ic}</span><span class="lbl">${esc(label)}</span>${meta ? `<span class="meta">${esc(meta)}</span>` : ''}</button>`;
   const back = (label, action) => `<button class="back mono" data-a="${action}">${icon.back}<span>${esc(label)}</span></button>`;
   const head = (p, sm) => `<span class="chip-head ${sm ? 'sm' : ''}" style="background:${p.color}" aria-hidden="true">${esc(p.name[0] || '?')}</span>`;
   const person = p => `<span class="person">${head(p, true)}${esc(p.name)}</span>`;
+  // every suspect gets their own fingerprint, seeded from their player id
+  const fpCache = {};
+  function fingerprint(seed, color) {
+    const key = seed + color; if (fpCache[key]) return fpCache[key];
+    let h = 2166136261; for (const c of String(seed)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+    const rnd = () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 10000) / 10000; };
+    const R = (lo, hi) => lo + rnd() * (hi - lo);
+    const f = v => v.toFixed(1);
+    const dash = () => { const d = []; for (let i = 0; i < 6; i++) d.push(f(R(14, 60)), f(R(1.5, 4))); return d.join(' '); };
+    const line = pts => 'M' + pts.map(p => f(p[0]) + ' ' + f(p[1])).join(' L');
+    const type = ['whorl', 'loop', 'arch', 'tent', 'loop', 'whorl', 'double'][Math.floor(rnd() * 7)];
+    const cx = R(42, 58), cy = R(52, 66), tilt = R(-0.35, 0.35), gap = R(3.6, 4.6);
+    const paths = [];
+    const rot = (x, y) => [cx + (x - cx) * Math.cos(tilt) - (y - cy) * Math.sin(tilt), cy + (x - cx) * Math.sin(tilt) + (y - cy) * Math.cos(tilt)];
+    if (type === 'whorl' || type === 'double') {
+      const turns = 13, ax = R(0.85, 1.05), ay = R(1.1, 1.3), w1 = R(0, 6.3), w2 = R(0, 6.3), dir = rnd() < .5 ? 1 : -1;
+      const pts = [];
+      for (let t = 0.4; t < turns * Math.PI * 2; t += 0.12) {
+        const r = gap * t / (Math.PI * 2) * (1 + 0.07 * Math.sin(2 * t + w1) + 0.04 * Math.sin(3 * t + w2));
+        const ang = dir * t + (type === 'double' ? Math.sin(t / 2) * 0.6 : 0);
+        pts.push(rot(cx + r * Math.cos(ang) * ax, cy + r * Math.sin(ang) * ay));
+      }
+      paths.push(line(pts));
+    } else if (type === 'loop') {
+      const side = rnd() < .5 ? 1 : -1, lean = R(0.3, 0.6);
+      for (let k = 1; k <= 10; k++) {
+        const w = (k - 0.4) * gap, pts = [];
+        const d = y => side * (y - cy) * lean;
+        for (let y = 130; y >= cy; y -= 4) pts.push(rot(cx - w + d(y), y));
+        for (let t = Math.PI; t >= 0; t -= 0.12) pts.push(rot(cx + w * Math.cos(t), cy - w * 1.3 * Math.sin(t)));
+        for (let y = cy; y <= 130; y += 4) pts.push(rot(cx + w + d(y), y));
+        paths.push(line(pts));
+      }
+      const top = cy - 9.6 * gap * 1.3 + gap;
+      for (let k = 1; k <= 8; k++) { const pts = []; for (let x = -10; x <= 110; x += 4) pts.push(rot(x, top - k * gap + Math.pow((x - cx) / 38, 2) * 16)); paths.push(line(pts)); }
+    } else {
+      const sharp = type === 'tent' ? R(16, 22) : R(30, 42);
+      for (let k = 0; k < 26; k++) {
+        const y0 = 128 - k * gap, amp = Math.max(0, 26 - Math.abs(k - 8) * 1.6), pts = [];
+        for (let x = -10; x <= 110; x += 3) pts.push(rot(x, y0 - amp * Math.exp(-Math.pow((x - cx) / sharp, 2)) - k * 0.4));
+        paths.push(line(pts));
+      }
+    }
+    const id = 'fp' + (Math.abs(h) % 1e9);
+    return fpCache[key] = `<svg class="print" viewBox="0 0 100 120" aria-hidden="true"><defs><clipPath id="${id}"><ellipse cx="50" cy="62" rx="41" ry="54"/></clipPath></defs><g clip-path="url(#${id})" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round">${paths.map(d => `<path d="${d}" stroke-dasharray="${dash()}"/>`).join('')}</g><ellipse cx="50" cy="62" rx="41" ry="54" fill="none" stroke="${color}" stroke-opacity=".35" stroke-width="1"/></svg>`;
+  }
   const mug = (p, { big = false, host = false, button = '', on = false, off = false, rot = 0, data = '' } = {}) => {
-    const inner = `${host ? '<span class="hosttag">HOST</span>' : ''}<div class="chart"><div class="head" style="background:${p.color}">${esc(p.name[0] || '?')}</div></div><div class="name">${esc(p.name)}</div>`;
+    const inner = `${host ? '<span class="hosttag">HOST</span>' : ''}<div class="chart">${fingerprint(p.id || p.name, p.color)}</div><div class="name">${esc(p.name)}</div>`;
     const style = rot ? `style="transform:rotate(${rot}deg)"` : '';
     return button
-      ? `<button class="mug ${big ? 'big' : ''} ${on ? 'on' : ''}" data-a="${button}" data-id="${p.id}" ${data} aria-pressed="${on}" ${style}>${inner}</button>`
+      ? `<button class="mug ${big ? 'big' : ''} ${on ? 'on' : ''}" data-a="${button}" data-id="${p.id}" ${data} aria-pressed="${on}" aria-label="${esc(p.name)}" ${style}>${inner}</button>`
       : `<div class="mug ${big ? 'big' : ''} ${off ? 'off' : ''}" ${style}>${inner}</div>`;
   };
   const counter = (label, n, total) => `<span class="mono counter">${label} <span class="n">${n}</span> / ${total}</span>`;
@@ -621,6 +669,51 @@
       <button class="linkbtn center" data-a="leave">Leave court</button>` : '<div class="spacer"></div>'}`;
   }
 
+  // ---------- in-game bar: back on the left, court menu on the right ----------
+  const IN_GAME = ['writing', 'voting', 'decision', 'verdict', 'c-deliberate', 'c-vote', 'c-results', 'c-tip', 'results'];
+  function backFor() {
+    const ph = S.phase, host = isHost();
+    if (ph === 'writing' && host) return back('Lobby', 'host-back');
+    if (ph === 'writing' && S.myOpinion && !ui.editing) return back('Edit', 'edit-take');
+    if (ph === 'writing' && ui.editing) return back('Cancel', 'cancel-edit');
+    if (ph === 'decision' && host) return back('Voting', 'host-back');
+    if (ph === 'c-vote' && host) return back('Discuss', 'host-back');
+    if (ph === 'c-deliberate' && S.round.youAreDA) return ui.daSeen[roundKey()] ? back('My brief', 'da-show') : back('Hide', 'da-hide');
+    return back('Court', 'leave-ask');
+  }
+  function gameBar() {
+    return `<div class="gamebar">${backFor()}<button class="menu-btn" data-a="menu" aria-expanded="${ui.menu}" aria-haspopup="true">${icon.menu}<span class="mono">Court</span><span class="pixel" style="font-size:20px">${esc(S.code)}</span><span aria-hidden="true">▾</span></button></div>`;
+  }
+  function menuPanel() {
+    const st = S.settings, host = isHost(), conf = st.mode === 'confession';
+    const link = `${location.origin}/?code=${S.code}`;
+    const time = v => v < 120 ? v + 's' : (v / 60) + 'm';
+    const seg = (key, opts, fmt) => `<div class="seg" role="group">${opts.map(o => `<button data-a="set" data-key="${key}" data-val="${o}" class="${String(st[key]) === String(o) ? 'on' : ''}" aria-pressed="${String(st[key]) === String(o)}" ${host ? '' : 'disabled'}>${fmt(o)}</button>`).join('')}</div>`;
+    const onOff = v => v ? 'On' : 'Off';
+    return `<div class="menu-scrim" data-a="menu-close"></div>
+      <div class="menu-panel card shadow" role="dialog" aria-label="Court menu">
+        <div class="between"><span class="mono">Court room #</span><button class="btn small" data-a="menu-close">Close</button></div>
+        <div class="row" style="justify-content:space-between"><span class="pixel" style="font-size:52px;letter-spacing:.12em">${esc(S.code)}</span><button class="btn small dark" data-a="copy" data-link="${esc(link)}">Copy link</button></div>
+        <div class="hand muted" style="font-size:16px;margin-top:-4px">friends join with this code — late jurors join next case</div>
+        <div class="row mt8" style="flex-wrap:wrap">${modeBox()}<span class="box-tag">${esc(st.topic || '—')}</span>${st.sub ? `<span class="box-tag">${esc(st.sub)}</span>` : ''}</div>
+        <div class="menu-settings mt12">
+          <div class="between"><span class="mono">Game settings</span>${host ? '' : '<span class="mono sm muted">host only</span>'}</div>
+          <div class="setting"><span><span class="mono">Round timer</span><br><span class="hand" style="font-size:15px">${conf ? 'for deliberation' : 'for each exhibit'}</span></span>${seg('timerOn', [false, true], onOff)}</div>
+          ${st.timerOn ? `<div class="stack gap8"><span class="mono">${conf ? 'Time per confession' : 'Time per exhibit'}</span>${seg('voteSeconds', [60, 120, 300, 600], time)}</div>` : ''}
+          ${conf ? `<div class="setting"><span><span class="mono">Agree / disagree vote</span><br><span class="hand" style="font-size:15px">the public vote</span></span>${seg('agreeOn', [false, true], onOff)}</div>
+          <div class="setting"><span><span class="mono">Reveal randomizer</span><br><span class="hand" style="font-size:15px">locked once the case starts</span></span><span class="mono sm">${st.revealOn ? (st.revealWhen === 'round' ? 'After each round' : 'End of game') : 'Off'}</span></div>` : ''}
+          ${host ? '<span class="hand muted" style="font-size:15px">timer changes start fresh from the current round</span>' : ''}
+        </div>
+        <div class="row mt12 gap8"><button class="btn grow" data-a="rules">House rules</button><button class="btn grow leave" data-a="leave-ask">${icon.door} Leave court</button></div>
+      </div>`;
+  }
+  function confirmBox() {
+    const c = ui.confirm;
+    return `<div class="overlay" role="alertdialog" aria-modal="true" aria-labelledby="cf-title"><div class="card shadow inner stack gap12" style="max-width:340px;width:100%">
+      <h2 class="h2" id="cf-title">${c.title}</h2><p style="margin:0;font-size:15px;line-height:1.4">${c.body}</p>
+      <div class="row gap8"><button class="btn grow" data-a="confirm-no">${c.no || 'Stay'}</button><button class="btn grow dark" data-a="confirm-yes">${c.yes}</button></div></div></div>`;
+  }
+
   // ---------- render ----------
   function render() {
     const focused = document.activeElement && document.activeElement.name;
@@ -642,6 +735,12 @@
       case 'results': html = S.results.mode === 'confession' ? cFinal() : results(); break;
       default: html = home();
     }
+    if (S && IN_GAME.includes(S.phase)) {
+      html = gameBar() + html;
+      if (ui.menu) html += menuPanel();
+      if (ui.rules) html += rulesOverlay();
+    }
+    if (ui.confirm) html += confirmBox();
     $app.innerHTML = html;
     $app.querySelectorAll('input[name],textarea[name]').forEach(el => { if (typed[el.name] && !el.value) el.value = typed[el.name]; });
     if (focused) { const el = $app.querySelector(`[name="${focused}"]`); if (el) { el.focus(); try { el.setSelectionRange(caret, caret); } catch {} } }
@@ -698,7 +797,26 @@
     const a = b.dataset.a;
     if (a === 'join-submit') { e.preventDefault(); return enter('join'); }
     if (a === 'create') return enter('create');
-    if (a === 'rules') { ui.rules = true; return render(); }
+    if (a === 'rules') { ui.rules = true; ui.menu = false; return render(); }
+    if (a === 'menu') { ui.menu = !ui.menu; return render(); }
+    if (a === 'menu-close') { ui.menu = false; return render(); }
+    if (a === 'cancel-edit') { ui.editing = false; ui.draft = ''; return render(); }
+    if (a === 'leave-ask') { ui.menu = false; ui.confirm = { title: 'Leave court?', body: S.phase === 'results' ? 'You’ll leave this lobby. You can rejoin with the code.' : 'You’ll be removed from this game. Your votes stop counting, and the rest of the jury carries on without you.', yes: 'Leave court', action: 'leave' }; return render(); }
+    if (a === 'host-back') {
+      const ph = S.phase;
+      if (ph === 'c-vote') { socket.emit('back'); return; }
+      ui.confirm = ph === 'writing'
+        ? { title: 'Back to the lobby?', body: 'Everyone’s filed takes get thrown out and the lobby reopens.', yes: 'Back to lobby', action: 'back' }
+        : { title: 'Reopen voting?', body: 'Votes are cleared and every juror votes again on this exhibit.', yes: 'Reopen voting', action: 'back' };
+      return render();
+    }
+    if (a === 'confirm-no') { ui.confirm = null; return render(); }
+    if (a === 'confirm-yes') {
+      const act = ui.confirm && ui.confirm.action; ui.confirm = null;
+      if (act === 'back') { socket.emit('back'); return render(); }
+      if (act === 'leave') { socket.emit('leave'); save(null); S = null; ui.hostStep = 'topics'; ui.menu = false; return render(); }
+      return render();
+    }
     if (a === 'rules-close') { ui.rules = false; return render(); }
     if (a === 'pick-topic') { ui.pickTopic = b.dataset.topic; ui.pickGroup = b.dataset.group; return render(); }
     if (a === 'continue-topic') {
@@ -742,6 +860,7 @@
   socket.on('state', st => {
     const prevPhase = S && S.phase;
     S = st; offset = st.serverNow - Date.now();
+    if (st.phase !== prevPhase && ui.confirm && ui.confirm.action === 'back') ui.confirm = null;
     if (st.phase !== prevPhase) { ui.editing = false; ui.customSub = false; ui.customTopic = false; if (prevPhase) window.scrollTo(0, 0); }
     if (st.phase === 'setup' && prevPhase && prevPhase !== 'setup' && prevPhase !== 'lobby') { ui.hostStep = ui.nextStep || 'topics'; ui.nextStep = null; }
     if (st.phase === 'voting') { const k = roundKey(); if (ui.accuseKey !== k) { ui.accuseKey = k; ui.accusePick = null; } }

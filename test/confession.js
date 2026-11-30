@@ -42,6 +42,11 @@ async function game(url, revealWhen, agreeOn = true) {
       const patch = { confessor: confessor.id, ...(daPick ? { da: daPick.id } : {}), ...(agreeOn ? { stance } : {}) };
       if (agreeOn) assert.ok((await emit(b.s, 'cvote', { ...patch, stance: undefined, lock: true })).error, 'cannot lock without the public vote');
       assert.ok((await emit(b.s, 'cvote', { ...patch, lock: true })).ok);
+      if (b === bots[0] && r === 0) {
+        host.s.emit('back'); await wait(30); assert.strictEqual(host.state.phase, 'c-deliberate', 'host can step back to discussion');
+        host.s.emit('advance'); await wait(30); assert.strictEqual(host.state.phase, 'c-vote');
+        assert.ok((await emit(b.s, 'cvote', { ...patch, lock: true })).ok, 're-lock after reopening');
+      }
       if (b === bots[0]) { host.s.emit('advance'); await wait(30); assert.strictEqual(host.state.phase, 'c-vote', 'host cannot skip voting'); }
       // expected points: right confessor guess, right DA spot, DA +1 per juror who accused them of confessing
       if (confessor === author) expected[b.id] += 1;

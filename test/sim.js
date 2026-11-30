@@ -60,6 +60,16 @@ const emit = (s, ev, data) => new Promise(r => s.emit(ev, data, r));
     }
     await wait(50);
     assert.strictEqual(host.state.phase, 'decision');
+    if (r === 0) {
+      host.s.emit('back'); await wait(50);
+      assert.strictEqual(host.state.phase, 'voting', 'host can reopen voting'); assert.strictEqual(host.state.votedCount, 0);
+      host.s.emit('settings', { timerOn: true, voteSeconds: 300 }); await wait(30);
+      assert.ok(host.state.deadline, 'turning the timer on mid-game starts the clock');
+      host.s.emit('settings', { topic: 'Hacked' }); await wait(30);
+      assert.notStrictEqual(host.state.settings.topic, 'Hacked', 'topic is locked mid-game');
+      for (const b of bots) { const target = b === author ? innocent : author; await emit(b.s, 'vote', { suspectId: target.id }); }
+      await wait(50); assert.strictEqual(host.state.phase, 'decision');
+    }
     host.s.emit('advance'); await wait(50);
     assert.strictEqual(host.state.phase, 'verdict');
     const v = bots[1].state.verdict;
