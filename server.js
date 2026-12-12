@@ -10,7 +10,7 @@ const { Server } = require('socket.io');
 
 const PORT = process.env.PORT || 3000;
 const MIN_PLAYERS = 3;
-const MAX_PLAYERS = 8;
+const MAX_PLAYERS = 10;
 const OPINION_MAX = 200;
 const NAME_MAX = 16;
 const POINTS_CORRECT_GUESS = 1; // accuser guessed the blasphemer
@@ -371,7 +371,7 @@ function viewFor(room, pid) {
 // ---------- test jurors (bots) ----------
 // Bots are ordinary players without a socket. They file a take, vote and lock in on their own,
 // so one person can play a full game. The host still drives every screen.
-const BOT_NAMES = ['Botley', 'Robo Rita', 'Jury Unit 9', 'Clanky', 'Beep Boop', 'Sir Byte', 'Gizmo'];
+const BOT_NAMES = ['Botley', 'Robo Rita', 'Jury Unit 9', 'Clanky', 'Beep Boop', 'Sir Byte', 'Gizmo', 'Tin Judy', 'Glitch', 'Sprocket'];
 const BOT_TAKES = [
   'Breakfast for dinner beats dinner for dinner.', 'Group chats should have a 10 message limit.', 'Socks with sandals is peak comfort.',
   'Sequels are usually better than the originals.', 'Cold showers are overrated.', 'Pineapple belongs on pizza and I will die on this hill.',
